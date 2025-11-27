@@ -1,0 +1,32 @@
+scene_dir: /media/shuo/T7/multiple_views/MultiCamVideo-Dataset/processed_videos/scene1116/
+calib: calib/multi_cam_crop.txt
+t0: 0
+stride: 1
+model_type: megasam
+buffer: 256
+beta: 0.3
+filter_thresh: 0.0
+warmup: 8
+keyframe_thresh: 0.0
+frontend_thresh: 16.0
+frontend_window: 25
+frontend_radius: 2
+frontend_nms: 1
+backend_thresh: 22.0
+backend_radius: 2
+backend_nms: 3
+upsample: false
+asynchronous: false
+frontend_device: cuda
+backend_device: cuda
+rr_vis: false
+weights: weights/megasam_final.pth
+stereo: false
+image_size:
+- 384
+- 512
+n_cameras: 3
+camera_names:
+- cam03
+- cam05
+- cam10

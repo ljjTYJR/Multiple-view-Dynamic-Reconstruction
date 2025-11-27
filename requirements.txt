@@ -1,0 +1,16 @@
+# Install with: uv pip install torch==2.3.0 torchvision==0.18.0 --index-url https://download.pytorch.org/whl/cu118
+torch==2.3.0
+torchvision==0.18.0
+wheel
+tqdm
+evo
+scipy
+open3d
+gdown
+tensorboard
+opencv-python
+pyyaml
+hydra-core
+# pycolmap==3.10.0
+trimesh
+safetensors
