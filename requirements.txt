@@ -11,6 +11,6 @@ tensorboard
 opencv-python
 pyyaml
 hydra-core
-# pycolmap==3.10.0
 trimesh
 safetensors
+numpy<2

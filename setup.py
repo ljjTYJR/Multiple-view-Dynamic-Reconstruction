@@ -19,18 +19,6 @@ setup(
                 'cxx': ['-O3'],
                 'nvcc': ['-O3'],
             }),
-        CUDAExtension('megasam_backends',
-            include_dirs=[osp.join(ROOT, 'thirdparty/lietorch/eigen')],
-            sources=[
-                'src_megasam/droid.cpp',
-                'src_megasam/droid_kernels.cu',
-                'src_megasam/correlation_kernels.cu',
-                'src_megasam/altcorr_kernel.cu',
-            ],
-            extra_compile_args={
-                'cxx': ['-O3'],
-                'nvcc': ['-O3'],
-            }),
     ],
     cmdclass={ 'build_ext' : BuildExtension }
 )

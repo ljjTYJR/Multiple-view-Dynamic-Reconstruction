@@ -13,3 +13,6 @@
 [submodule "submodules/ufm"]
 	path = submodules/ufm
 	url = https://github.com/UniFlowMatch/UFM.git
+[submodule "submodules/Pi3"]
+	path = submodules/Pi3
+	url = https://github.com/yyfz/Pi3.git
