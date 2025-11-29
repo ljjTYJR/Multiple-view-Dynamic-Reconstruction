@@ -145,12 +145,12 @@ def save_trajectories_tum(scene_dir, camera_names, droid, save_type="megasam", s
 
     # TODO: Save combined trajectory
 
-def save_traj_from_result(scene_dir, camera_names, droid, results, pairs, save_type="megasam", stride=1):
+def save_traj_from_result(scene_dir, camera_names, droid, results, pairs, save_type="megasam", stride=1, prior_depth=False):
     """Save trajectories in TUM format: timestamp tx ty tz qx qy qz qw."""
     scene_path = Path(scene_dir) / f"{save_type}_poses"
     scene_path.mkdir(parents=True, exist_ok=True)
     n_cameras = getattr(droid.video, 'camera_num', 1)
-    n_camers = len(results)
+    # get mono_depth
     # Save per-camera trajectories
     for cam_idx in range(n_cameras):
         c2w_poses = results[f'camera_{cam_idx}']['poses']
@@ -163,12 +163,32 @@ def save_traj_from_result(scene_dir, camera_names, droid, results, pairs, save_t
 
         print(f"  {cam_name}: {tum_file}")
 
+    if prior_depth:
+        # save scaled prior depths
+        print("\nSaving monocular depths...")
+        buffer_size = getattr(droid.video, 'buffer_size', droid.video.buffer_size)
+        n_frames = int(droid.video.counter.value / n_cameras)
+
+        for cam_idx in range(n_cameras):
+            offset = cam_idx * buffer_size
+            cam_name = camera_names[cam_idx] if cam_idx < len(camera_names) else f"camera_{cam_idx}"
+            depth_dir = scene_path / f"{cam_name}_mono_depth"
+            depth_dir.mkdir(parents=True, exist_ok=True)
+
+            # Extract monocular depths for this camera
+            mono_depths = droid.video.depths_mono_full[offset:offset + n_frames]
+
+            for i in range(n_frames):
+                depth_file = depth_dir / f"{i * stride:05d}_depth.npy"
+                depth_array = mono_depths[i].cpu().numpy()
+                np.save(depth_file, depth_array)
+
+            print(f"  {cam_name}: saved {n_frames} depth maps to {depth_dir}")
+
     # save the pairs information as npz file
     pairs_file = scene_path / "pairs.npz"
     np.savez_compressed(pairs_file, **pairs)
     print(f"  Saved pairs information to: {pairs_file}")
-
-
 
 def save_args_to_yaml(scene_dir, args, camera_names, model_type="megasam"):
     """Save experiment arguments to YAML file for reproducibility."""
@@ -276,11 +296,11 @@ def main():
         # all frames
         # save_trajectories_tum(args.scene_dir, camera_names, droid, args.save_type, args.stride)
         results, pairs = droid.terminate_multi(multi_camera_stream(camera_dirs, calib_list, depth_dirs, args.stride))
-        save_traj_from_result(args.scene_dir, camera_names, droid, results, pairs, args.save_type, args.stride)
+        save_traj_from_result(args.scene_dir, camera_names, droid, results, pairs, args.save_type, args.stride, args.prior_depth)
     else:
         # interpolation
         results, pairs = droid.terminate_multi(multi_camera_stream(camera_dirs, calib_list, depth_dirs, args.stride))
-        save_traj_from_result(args.scene_dir, camera_names, droid, results, pairs, args.save_type, args.stride)
+        save_traj_from_result(args.scene_dir, camera_names, droid, results, pairs, args.save_type, args.stride, args.prior_depth)
     # Save configuration
     save_args_to_yaml(args.scene_dir, args, camera_names, args.save_type)
 

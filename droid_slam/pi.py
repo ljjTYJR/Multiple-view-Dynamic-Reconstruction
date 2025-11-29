@@ -201,4 +201,4 @@ class PiModel:
         align_scale = scales[med_idx].item()
         align_shift = shifts[med_idx].item()
 
-        return align_scale, align_shift
+        return align_scale, align_shift, pred_depths_resized
