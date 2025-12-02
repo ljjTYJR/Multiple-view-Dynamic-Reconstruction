@@ -349,11 +349,11 @@ if __name__ == "__main__":
                         help="Depth ratio consistency loss weight (default: 1.0)")
     parser.add_argument("--w_flow", type=float, default=0.2,
                         help="Flow reprojection loss weight (default: 0.2)")
-    parser.add_argument("--w_si", type=float, default=1.0,
+    parser.add_argument("--w_si", type=float, default=0.1,
                         help="Scale-invariant prior loss weight (default: 1.0)")
-    parser.add_argument("--w_grad", type=float, default=2.0,
+    parser.add_argument("--w_grad", type=float, default=0.2,
                         help="Gradient consistency loss weight (default: 2.0)")
-    parser.add_argument("--w_normal", type=float, default=6.0,
+    parser.add_argument("--w_normal", type=float, default=1.0,
                         help="Normal consistency loss weight (default: 6.0)")
 
     args = parser.parse_args()
@@ -523,9 +523,35 @@ if __name__ == "__main__":
         init_disp = init_disp * scale_final + shift_final
         init_disp = torch.clamp(init_disp, DEPTH_MIN, DEPTH_MAX)
 
-    # ===== Phase 2: Optimize depth and uncertainty (400 iterations) =====
+    # Save Phase 1 results
+    print("\n  Saving Phase 1 results...")
+    phase1_dir = os.path.join(args.output_dir)
+    Path(phase1_dir).mkdir(parents=True, exist_ok=True)
+
+    disp_phase1_upsampled = torch.nn.functional.interpolate(
+        disp_opt.unsqueeze(1), scale_factor=2.0, mode="bilinear"
+    ).squeeze(1)
+    depth_phase1 = 1.0 / disp_phase1_upsampled
+    depth_phase1_np = depth_phase1.detach().cpu().numpy()
+
+    frame_offset = 0
+    for cam_idx in range(args.num_cams):
+        cam_name = f"cam{cam_idx+1:02d}"
+        num_frames = frames_per_cam[cam_idx]
+        cam_phase1_dir = os.path.join(phase1_dir, f"{cam_name}_phase1_depth")
+        Path(cam_phase1_dir).mkdir(parents=True, exist_ok=True)
+
+        for local_idx in range(num_frames):
+            global_idx = frame_offset + local_idx
+            np.save(os.path.join(cam_phase1_dir, f"{local_idx:06d}_depth.npy"),
+                   depth_phase1_np[global_idx].astype(np.float32))
+
+        frame_offset += num_frames
+    print(f"  Phase 1 depth maps saved to {phase1_dir}")
+
+    # ===== Phase 2: Optimize depth and uncertainty (200 iterations) =====
     print("\n" + "=" * 80)
-    print("Phase 2: Optimizing depth and uncertainty (400 iterations)")
+    print("Phase 2: Optimizing depth and uncertainty (200 iterations)")
     print("=" * 80)
 
     disp_opt.requires_grad = True
@@ -536,7 +562,7 @@ if __name__ == "__main__":
         {"params": uncertainty, "lr": 5e-3},
     ])
 
-    for i in range(400):
+    for i in range(200):
         optimizer.zero_grad()
 
         loss = consistency_loss_multi_cam(
@@ -559,62 +585,203 @@ if __name__ == "__main__":
         if i % 50 == 0:
             print(f"  Step {i:3d}: loss = {loss.item():.6f}")
 
-    # ===== Phase 3: Joint optimization with pose refinement (300 iterations) =====
-    print("\n" + "=" * 80)
-    print("Phase 3: Joint optimization with per-camera pose refinement (300 iterations)")
-    print("=" * 80)
+    # Save Phase 2 results
+    print("\n  Saving Phase 2 results...")
+    phase2_dir = os.path.join(args.output_dir)
+    Path(phase2_dir).mkdir(parents=True, exist_ok=True)
 
-    # Determine which cameras/frames to fix
-    # Fix first 6 poses of each camera for stability
-    N_fixed_per_cam = 6  # Fix first 6 frames per camera as anchors
+    disp_phase2_upsampled = torch.nn.functional.interpolate(
+        disp_opt.detach().unsqueeze(1), scale_factor=2.0, mode="bilinear"
+    ).squeeze(1)
+    depth_phase2 = 1.0 / disp_phase2_upsampled
+    depth_phase2_np = depth_phase2.cpu().numpy()
 
-    print(f"  Fixed frames per camera: 0-{N_fixed_per_cam-1} (anchors)")
-    print(f"  Optimizing remaining frames per camera")
+    frame_offset = 0
+    for cam_idx in range(args.num_cams):
+        cam_name = f"cam{cam_idx+1:02d}"
+        num_frames = frames_per_cam[cam_idx]
+        cam_phase2_dir = os.path.join(phase2_dir, f"{cam_name}_phase2_depth")
+        Path(cam_phase2_dir).mkdir(parents=True, exist_ok=True)
 
-    # Check if any camera has enough frames for pose optimization
-    has_enough_frames = any(n > N_fixed_per_cam for n in frames_per_cam)
+        for local_idx in range(num_frames):
+            global_idx = frame_offset + local_idx
+            np.save(os.path.join(cam_phase2_dir, f"{local_idx:06d}_depth.npy"),
+                   depth_phase2_np[global_idx].astype(np.float32))
 
-    if has_enough_frames:
-        # Initialize pose perturbations in se(3) tangent space [total_frames, 6] = (wx, wy, wz, tx, ty, tz)
-        total_frames = poses_t.shape[0]
-        pose_delta = torch.zeros(total_frames, 6, device=device, dtype=torch.float32)
-        pose_delta.requires_grad = True
+        frame_offset += num_frames
+    print(f"  Phase 2 depth maps saved to {phase2_dir}")
 
-        optimizer_joint = torch.optim.Adam([
-            {"params": disp_opt, "lr": 5e-3},
-            {"params": uncertainty, "lr": 5e-3},
-            {"params": pose_delta, "lr": 5e-3},  # Smaller LR for poses
-        ])
+    """
+    # ===== Phase 2.5: Fix camera 1, optimize camera 2+ depths using cross-view flows (200 iterations) =====
+    if args.num_cams > 1:
+        print("\n" + "=" * 80)
+        print("Phase 2.5: Fix camera 1, optimize camera 2+ depths using cross-view correspondences (200 iterations)")
+        print("=" * 80)
 
-        # Store original poses for regularization
-        poses_orig = poses_t.clone()
+        # Identify cross-view flow pairs (where cam_ii != cam_jj)
+        cross_view_mask = cam_ii != cam_jj
+        cross_view_indices = torch.where(cross_view_mask)[0]
 
-        # Create mask for fixed frames
-        fixed_mask = torch.zeros(total_frames, dtype=torch.bool, device=device)
-        frame_offset = 0
-        for cam_idx in range(args.num_cams):
-            num_frames = frames_per_cam[cam_idx]
-            # Fix first N_fixed_per_cam frames of each camera
-            fixed_mask[frame_offset:frame_offset + min(N_fixed_per_cam, num_frames)] = True
-            frame_offset += num_frames
+        if len(cross_view_indices) > 0:
+            print(f"  Found {len(cross_view_indices)} cross-view flow pairs")
 
-        for i in range(300):
-            optimizer_joint.zero_grad()
+            # Filter flows to only cross-view pairs
+            ii_cross = ii[cross_view_indices]
+            jj_cross = jj[cross_view_indices]
+            cam_ii_cross = cam_ii[cross_view_indices]
+            cam_jj_cross = cam_jj[cross_view_indices]
+            flows_cross = flows_t[cross_view_indices]
+            flow_masks_cross = flow_masks_t[cross_view_indices]
 
-            # Zero out deltas for fixed frames
+            # Create a mask for which frames to optimize (camera 2+ only)
+            frames_cam1_end = frames_per_cam[0]  # First camera frames end at this index
+
+            # Clone and detach to create leaf tensors
+            disp_opt_cam1 = disp_opt[:frames_cam1_end].detach()  # Fix camera 1
+            disp_opt_cam2plus = disp_opt[frames_cam1_end:].clone().detach()  # Optimize camera 2+
+            disp_opt_cam2plus.requires_grad = True
+
+            uncertainty_cam2plus = uncertainty[frames_cam1_end:].clone().detach()
+            uncertainty_cam2plus.requires_grad = True
+
+            optimizer_cross = torch.optim.Adam([
+                {"params": disp_opt_cam2plus, "lr": 5e-3},
+                {"params": uncertainty_cam2plus, "lr": 5e-3},
+            ])
+
+            for i in range(200):
+                optimizer_cross.zero_grad()
+
+                # Reconstruct full disparity with fixed camera 1 and optimized camera 2+
+                disp_full = torch.cat([disp_opt_cam1, disp_opt_cam2plus], dim=0)
+                uncertainty_full = torch.cat([
+                    uncertainty[:frames_cam1_end].detach(),
+                    uncertainty_cam2plus
+                ], dim=0)
+
+                # Compute loss only on cross-view flows
+                loss = consistency_loss_multi_cam(
+                    poses_t, K_list, K_inv_list,
+                    torch.clamp(disp_full, DEPTH_MIN, DEPTH_MAX),
+                    init_disp,
+                    torch.clamp(uncertainty_full, 1e-4, DEPTH_MAX),
+                    flows_cross, flow_masks_cross,
+                    ii_cross, jj_cross, cam_ii_cross, cam_jj_cross,
+                    compute_normals, fg_alpha, args.num_cams, frames_per_cam,
+                    w_ratio=args.w_ratio, w_flow=args.w_flow, w_si=args.w_si,
+                    w_grad=args.w_grad, w_normal=args.w_normal,
+                )
+
+                loss.backward()
+                for param in [disp_opt_cam2plus, uncertainty_cam2plus]:
+                    if param.grad is not None:
+                        param.grad = torch.nan_to_num(param.grad, nan=0.0)
+
+                optimizer_cross.step()
+
+                if i % 50 == 0:
+                    print(f"  Step {i:3d}: loss = {loss.item():.6f}")
+
+            # Update disp_opt with optimized camera 2+ depths
             with torch.no_grad():
-                pose_delta.data[fixed_mask] = 0.0
+                disp_opt = torch.cat([disp_opt_cam1, disp_opt_cam2plus.detach()], dim=0)
+                uncertainty = torch.cat([
+                    uncertainty[:frames_cam1_end],
+                    uncertainty_cam2plus.detach()
+                ], dim=0)
 
-            # Apply pose perturbations using SE3 exponential map
-            delta_se3 = SE3.exp(pose_delta)
-            delta_matrices = delta_se3.matrix()  # [N, 4, 4]
+            # Save Phase 2.5 results
+            print("\n  Saving Phase 2.5 results...")
+            phase25_dir = os.path.join(args.output_dir)
 
-            # Compose: T_new = T_orig @ exp(delta) (right multiplication)
-            cam_c2w = torch.bmm(poses_t, delta_matrices)
+            disp_phase25_upsampled = torch.nn.functional.interpolate(
+                disp_opt.unsqueeze(1), scale_factor=2.0, mode="bilinear"
+            ).squeeze(1)
+            depth_phase25 = 1.0 / disp_phase25_upsampled
+            depth_phase25_np = depth_phase25.cpu().numpy()
+
+            frame_offset = 0
+            for cam_idx in range(args.num_cams):
+                cam_name = f"cam{cam_idx+1:02d}"
+                num_frames = frames_per_cam[cam_idx]
+                cam_phase25_dir = os.path.join(phase25_dir, f"{cam_name}_phase2.5_depth")
+                Path(cam_phase25_dir).mkdir(parents=True, exist_ok=True)
+
+                for local_idx in range(num_frames):
+                    global_idx = frame_offset + local_idx
+                    np.save(os.path.join(cam_phase25_dir, f"{local_idx:06d}_depth.npy"),
+                           depth_phase25_np[global_idx].astype(np.float32))
+
+                if cam_idx == 0:
+                    print(f"  {cam_name}: Fixed (anchor trajectory)")
+                else:
+                    print(f"  {cam_name}: Optimized using cross-view flows")
+
+                frame_offset += num_frames
+            print(f"  Phase 2.5 depth maps saved to {phase25_dir}")
+
+        else:
+            print(f"  No cross-view flow pairs found, skipping Phase 2.5")
+    else:
+        print("\n  Skipping Phase 2.5: Only one camera present")
+    """
+
+    # ===== Phase 3: Alternating optimization of depth and pose refinement (300 iterations) =====
+    print("\n" + "=" * 80)
+    print("Phase 3: Alternating optimization of depth and per-camera pose refinement (300 iterations)")
+    print("=" * 80)
+    print(f"  Strategy: Alternating between depth and pose optimization")
+    print(f"  Note: Depth optimization removes gauge freedom, all poses can be optimized")
+
+    # Re-enable gradients for depth and uncertainty (they may have been detached in Phase 2.5)
+    disp_opt = disp_opt.detach().clone()
+    disp_opt.requires_grad = True
+    uncertainty = uncertainty.detach().clone()
+    uncertainty.requires_grad = True
+
+    # Initialize pose perturbations in se(3) tangent space [total_frames, 6] = (wx, wy, wz, tx, ty, tz)
+    total_frames = poses_t.shape[0]
+    pose_delta = torch.zeros(total_frames, 6, device=device, dtype=torch.float32)
+    pose_delta.requires_grad = True
+
+    # Separate optimizers for depth and pose
+    optimizer_depth = torch.optim.Adam([
+        {"params": disp_opt, "lr": 5e-3},
+        {"params": uncertainty, "lr": 5e-3},
+    ])
+
+    optimizer_pose = torch.optim.Adam([
+        {"params": pose_delta, "lr": 5e-3},
+    ])
+
+    # Store original poses for regularization
+    poses_orig = poses_t.clone()
+
+    # Alternating optimization: 5 depth steps, then 1 pose step
+    n_depth_steps = 2
+    n_pose_steps = 1
+    total_iterations = 300
+
+    for i in range(total_iterations):
+        # Apply pose perturbations using SE3 exponential map
+        delta_se3 = SE3.exp(pose_delta)
+        delta_matrices = delta_se3.matrix()  # [N, 4, 4]
+
+        # Compose: T_new = T_orig @ exp(delta) (right multiplication)
+        cam_c2w = torch.bmm(poses_t, delta_matrices)
+
+        # Determine which parameters to optimize in this iteration
+        # Alternate: optimize depth for n_depth_steps, then pose for n_pose_steps
+        cycle_length = n_depth_steps + n_pose_steps
+        cycle_position = i % cycle_length
+
+        if cycle_position < n_depth_steps:
+            # ===== Optimize depth and uncertainty (freeze pose) =====
+            optimizer_depth.zero_grad()
 
             # Compute main consistency loss
             loss = consistency_loss_multi_cam(
-                cam_c2w, K_list, K_inv_list,
+                cam_c2w.detach(), K_list, K_inv_list,
                 torch.clamp(disp_opt, DEPTH_MIN, DEPTH_MAX),
                 init_disp,
                 torch.clamp(uncertainty, 1e-4, DEPTH_MAX),
@@ -624,16 +791,43 @@ if __name__ == "__main__":
                 w_grad=args.w_grad, w_normal=args.w_normal,
             )
 
+            loss.backward()
+
+            # Clean up NaN gradients
+            for param in [disp_opt, uncertainty]:
+                if param.grad is not None:
+                    param.grad = torch.nan_to_num(param.grad, nan=0.0)
+
+            optimizer_depth.step()
+
+            if i % 50 == 0:
+                print(f"  Step {i:3d} [DEPTH]: loss = {loss.item():.6f}")
+
+        else:
+            # ===== Optimize pose (freeze depth) =====
+            optimizer_pose.zero_grad()
+
+            # Compute main consistency loss
+            loss = consistency_loss_multi_cam(
+                cam_c2w, K_list, K_inv_list,
+                torch.clamp(disp_opt.detach(), DEPTH_MIN, DEPTH_MAX),
+                init_disp,
+                torch.clamp(uncertainty.detach(), 1e-4, DEPTH_MAX),
+                flows_t, flow_masks_t, ii, jj, cam_ii, cam_jj,
+                compute_normals, fg_alpha, args.num_cams, frames_per_cam,
+                w_ratio=args.w_ratio, w_flow=args.w_flow, w_si=args.w_si,
+                w_grad=args.w_grad, w_normal=args.w_normal,
+            )
+
             # Add pose regularization (encourage small changes from original)
-            optimized_mask = ~fixed_mask
-            pose_prior_loss = 0.1 * torch.mean(pose_delta[optimized_mask] ** 2)
+            pose_prior_loss = 0.1 * torch.mean(pose_delta ** 2)
 
             # Add per-camera temporal smoothness for trajectories
             pose_smooth_loss = 0.0
             frame_offset = 0
             for cam_idx in range(args.num_cams):
                 num_frames = frames_per_cam[cam_idx]
-                if num_frames > N_fixed_per_cam + 1:
+                if num_frames > 1:
                     # Get camera translations and rotations for this camera
                     cam_start = frame_offset
                     cam_end = frame_offset + num_frames
@@ -641,18 +835,18 @@ if __name__ == "__main__":
                     cam_rotations = cam_c2w[cam_start:cam_end, :3, :3]
 
                     # Compute temporal smoothness for translation (2nd order)
-                    translation_diff = cam_translations[N_fixed_per_cam+1:] - cam_translations[N_fixed_per_cam:-1]
+                    translation_diff = cam_translations[1:] - cam_translations[:-1]
                     pose_smooth_loss += 0.01 * torch.mean(translation_diff ** 2)
 
                     # Compute temporal smoothness for rotation (2nd order)
                     # Measure rotation difference using Frobenius norm of R_i^T @ R_{i+1} - I
-                    R_curr = cam_rotations[N_fixed_per_cam:-1]  # [N-1, 3, 3]
-                    R_next = cam_rotations[N_fixed_per_cam+1:]  # [N-1, 3, 3]
+                    R_curr = cam_rotations[:-1]  # [N-1, 3, 3]
+                    R_next = cam_rotations[1:]   # [N-1, 3, 3]
                     R_diff = torch.bmm(R_curr.transpose(-2, -1), R_next)  # R_i^T @ R_{i+1}
                     I = torch.eye(3, device=R_diff.device).unsqueeze(0)
                     rotation_diff = R_diff - I
                     # TODO: it seems without rotation loss, the result is better.
-                    # pose_smooth_loss += 0.01 * torch.mean(rotation_diff ** 2)
+                    pose_smooth_loss += 0.001 * torch.mean(rotation_diff ** 2)
 
                 frame_offset += num_frames
 
@@ -661,47 +855,65 @@ if __name__ == "__main__":
             total_loss.backward()
 
             # Clean up NaN gradients
-            for param in [disp_opt, uncertainty, pose_delta]:
-                if param.grad is not None:
-                    param.grad = torch.nan_to_num(param.grad, nan=0.0)
+            if pose_delta.grad is not None:
+                pose_delta.grad = torch.nan_to_num(pose_delta.grad, nan=0.0)
 
-            optimizer_joint.step()
+            optimizer_pose.step()
 
-            if i % 50 == 0:
-                print(f"  Step {i:3d}: total_loss = {total_loss.item():.6f} "
+            if i % 50 == 0 or (i % cycle_length == n_depth_steps):
+                print(f"  Step {i:3d} [POSE]:  total_loss = {total_loss.item():.6f} "
                       f"(consistency = {loss.item():.6f}, "
                       f"pose_prior = {pose_prior_loss.item():.6f}, "
                       f"pose_smooth = {pose_smooth_loss if isinstance(pose_smooth_loss, float) else pose_smooth_loss.item():.6f})")
 
-        # Update poses with optimized values
-        with torch.no_grad():
-            poses_t = cam_c2w.clone()
+    # Update poses with optimized values
+    with torch.no_grad():
+        poses_t = cam_c2w.clone()
 
-        # Report pose changes per camera
-        print(f"\n  Pose refinement summary:")
-        frame_offset = 0
-        for cam_idx in range(args.num_cams):
-            cam_name = f"cam{cam_idx+1:02d}"
-            num_frames = frames_per_cam[cam_idx]
-            cam_start = frame_offset
-            cam_end = frame_offset + num_frames
+    # Save Phase 3 results
+    print("\n  Saving Phase 3 results...")
+    phase3_dir = os.path.join(args.output_dir)
+    Path(phase3_dir).mkdir(parents=True, exist_ok=True)
 
-            if num_frames > N_fixed_per_cam:
-                optimized_start = cam_start + N_fixed_per_cam
-                pose_change = torch.norm(
-                    poses_t[optimized_start:cam_end, :3, 3] - poses_orig[optimized_start:cam_end, :3, 3],
-                    dim=-1
-                )
-                print(f"    {cam_name}: Fixed [0-{N_fixed_per_cam-1}], Optimized [{N_fixed_per_cam}-{num_frames-1}]")
-                print(f"      Avg translation change: {pose_change.mean().item():.4f} m, "
-                      f"Max: {pose_change.max().item():.4f} m")
-            else:
-                print(f"    {cam_name}: Only {num_frames} frames (< {N_fixed_per_cam}), all fixed")
+    disp_phase3_upsampled = torch.nn.functional.interpolate(
+        disp_opt.detach().unsqueeze(1), scale_factor=2.0, mode="bilinear"
+    ).squeeze(1)
+    depth_phase3 = 1.0 / disp_phase3_upsampled
+    depth_phase3_np = depth_phase3.cpu().numpy()
 
-            frame_offset += num_frames
-    else:
-        print(f"\n  Skipping Phase 3: No camera has > {N_fixed_per_cam} frames for pose optimization")
-        print(f"  Frames per camera: {frames_per_cam}")
+    frame_offset_save = 0
+    for cam_idx in range(args.num_cams):
+        cam_name = f"cam{cam_idx+1:02d}"
+        num_frames = frames_per_cam[cam_idx]
+        cam_phase3_dir = os.path.join(phase3_dir, f"{cam_name}_phase3_depth")
+        Path(cam_phase3_dir).mkdir(parents=True, exist_ok=True)
+
+        for local_idx in range(num_frames):
+            global_idx = frame_offset_save + local_idx
+            np.save(os.path.join(cam_phase3_dir, f"{local_idx:06d}_depth.npy"),
+                   depth_phase3_np[global_idx].astype(np.float32))
+
+        frame_offset_save += num_frames
+    print(f"  Phase 3 depth maps saved to {phase3_dir}")
+
+    # Report pose changes per camera
+    print(f"\n  Pose refinement summary:")
+    frame_offset = 0
+    for cam_idx in range(args.num_cams):
+        cam_name = f"cam{cam_idx+1:02d}"
+        num_frames = frames_per_cam[cam_idx]
+        cam_start = frame_offset
+        cam_end = frame_offset + num_frames
+
+        pose_change = torch.norm(
+            poses_t[cam_start:cam_end, :3, 3] - poses_orig[cam_start:cam_end, :3, 3],
+            dim=-1
+        )
+        print(f"    {cam_name}: All {num_frames} frames optimized")
+        print(f"      Avg translation change: {pose_change.mean().item():.4f} m, "
+              f"Max: {pose_change.max().item():.4f} m")
+
+        frame_offset += num_frames
 
     # ===== Save optimized depth maps =====
     print("\n" + "=" * 80)
@@ -720,7 +932,7 @@ if __name__ == "__main__":
         cam_name = f"cam{cam_idx+1:02d}"
         num_frames = frames_per_cam[cam_idx]
 
-        cam_output_dir = os.path.join(args.output_dir, cam_name)
+        cam_output_dir = os.path.join(args.output_dir, f"{cam_name}_depth_ufm")
         Path(cam_output_dir).mkdir(parents=True, exist_ok=True)
 
         depth_input_dir = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_mono_depth")
@@ -739,56 +951,48 @@ if __name__ == "__main__":
 
     print(f"\n  Depth range: [{depth_final_np.min():.3f}, {depth_final_np.max():.3f}] meters")
 
-    # Save optimized camera poses (if they were optimized in Phase 3)
-    if has_enough_frames:
-        print("\n" + "=" * 80)
-        print("Saving optimized camera poses")
-        print("=" * 80)
+    # Save optimized camera poses
+    print("\n" + "=" * 80)
+    print("Saving optimized camera poses")
+    print("=" * 80)
 
-        poses_np = poses_t.detach().cpu().numpy()
-        frame_offset = 0
+    poses_np = poses_t.detach().cpu().numpy()
+    frame_offset = 0
 
-        for cam_idx in range(args.num_cams):
-            cam_name = f"cam{cam_idx+1:02d}"
-            num_frames = frames_per_cam[cam_idx]
+    for cam_idx in range(args.num_cams):
+        cam_name = f"cam{cam_idx+1:02d}"
+        num_frames = frames_per_cam[cam_idx]
 
-            # Create output directory for this camera
-            cam_output_dir = os.path.join(args.output_dir, cam_name)
-            Path(cam_output_dir).mkdir(parents=True, exist_ok=True)
+        # Create output directory for this camera
+        poses_output_file = os.path.join(args.output_dir, f"{cam_name}_opt_poses.txt")
 
-            poses_output_file = os.path.join(cam_output_dir, "optimized_poses.txt")
+        # Extract poses for this camera
+        cam_start = frame_offset
+        cam_end = frame_offset + num_frames
+        cam_poses = poses_np[cam_start:cam_end]
 
-            # Extract poses for this camera
-            cam_start = frame_offset
-            cam_end = frame_offset + num_frames
-            cam_poses = poses_np[cam_start:cam_end]
+        # Convert back to TUM format: timestamp tx ty tz qx qy qz qw
+        with open(poses_output_file, 'w') as f:
+            f.write("# timestamp tx ty tz qx qy qz qw\n")
+            for local_idx in range(num_frames):
+                # Extract translation and rotation from 4x4 matrix
+                T = cam_poses[local_idx]
+                translation = T[:3, 3]
+                rotation_matrix = T[:3, :3]
 
-            # Convert back to TUM format: timestamp tx ty tz qx qy qz qw
-            with open(poses_output_file, 'w') as f:
-                f.write("# timestamp tx ty tz qx qy qz qw\n")
-                for local_idx in range(num_frames):
-                    # Extract translation and rotation from 4x4 matrix
-                    T = cam_poses[local_idx]
-                    translation = T[:3, 3]
-                    rotation_matrix = T[:3, :3]
+                # Convert rotation matrix to quaternion using scipy
+                rot = Rotation.from_matrix(rotation_matrix)
+                quat = rot.as_quat()  # Returns [qx, qy, qz, qw] in scipy convention
+                qx, qy, qz, qw = quat
 
-                    # Convert rotation matrix to quaternion using scipy
-                    rot = Rotation.from_matrix(rotation_matrix)
-                    quat = rot.as_quat()  # Returns [qx, qy, qz, qw] in scipy convention
-                    qx, qy, qz, qw = quat
+                # Write in TUM format (using local frame index as timestamp)
+                f.write(f"{local_idx} {translation[0]:.6f} {translation[1]:.6f} {translation[2]:.6f} "
+                        f"{qx:.6f} {qy:.6f} {qz:.6f} {qw:.6f}\n")
 
-                    # Write in TUM format (using local frame index as timestamp)
-                    f.write(f"{local_idx} {translation[0]:.6f} {translation[1]:.6f} {translation[2]:.6f} "
-                            f"{qx:.6f} {qy:.6f} {qz:.6f} {qw:.6f}\n")
+        print(f"  {cam_name}: Saved optimized poses to {poses_output_file}")
+        print(f"    All {num_frames} frames optimized")
 
-            if num_frames > N_fixed_per_cam:
-                print(f"  {cam_name}: Saved optimized poses to {poses_output_file}")
-                print(f"    Frames 0-{N_fixed_per_cam-1}: Original (fixed anchors)")
-                print(f"    Frames {N_fixed_per_cam}-{num_frames-1}: Optimized")
-            else:
-                print(f"  {cam_name}: Saved poses to {poses_output_file} (all {num_frames} frames fixed)")
-
-            frame_offset += num_frames
+        frame_offset += num_frames
 
     print("\n" + "=" * 80)
     print("Optimization complete!")
