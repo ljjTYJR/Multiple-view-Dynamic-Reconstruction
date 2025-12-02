@@ -383,7 +383,7 @@ if __name__ == "__main__":
 
         # Paths
         img_dir = os.path.join(args.scene_dir, cam_name)
-        depth_dir = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_depth")
+        depth_dir = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_mono_depth")
         pose_file = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_poses.txt")
         intrinsics_file = os.path.join(args.scene_dir, "intrinsics", f"{cam_name}_intrinsics.txt")
 
@@ -723,7 +723,7 @@ if __name__ == "__main__":
         cam_output_dir = os.path.join(args.output_dir, cam_name)
         Path(cam_output_dir).mkdir(parents=True, exist_ok=True)
 
-        depth_input_dir = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_depth")
+        depth_input_dir = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_mono_depth")
         depth_input_files = sorted(glob(os.path.join(depth_input_dir, "*_depth.npy")))
 
         for local_idx, depth_file in enumerate(depth_input_files):

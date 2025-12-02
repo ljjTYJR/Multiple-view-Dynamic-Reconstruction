@@ -304,9 +304,9 @@ class MultiCameraFrontend:
                     pi_depths_cam = pred_depth_resized[cam_idx * self.t1 : (cam_idx + 1) * self.t1]
                     pi_depth8x = torch.nn.functional.interpolate(pi_depths_cam[None], target_size, mode="area").squeeze()
                     # use the predicted depth as the initialization! compared with the mono depth prior
-                    self.video.disps[off_set : off_set + self.t1] = 1.0 / pi_depth8x
-                    self.video.disps_sens[off_set : off_set + self.t1] = 1.0 / pi_depth8x
-                    self.video.depths_mono_full[off_set : off_set + self.t1] = pred_depth_resized[cam_idx]
+                    self.video.disps[off_set : off_set + self.t1] = 1.0 / depth8x
+                    self.video.disps_sens[off_set : off_set + self.t1] = 1.0 / depth8x
+                    self.video.depths_mono_full[off_set : off_set + self.t1] = scaled_depths[cam_idx]
 
             # run structure-only BA to refine depths
             for itr in range(8):

@@ -107,7 +107,7 @@ def load_multicam_dataset(scene_path, method_name='droid_poses', intrinsics_dict
         cy_list.extend([cy])
 
         cam_dir = scene_path / cam_name
-        pose_file = scene_path / method_name / f"{cam_name}_poses.txt"
+        pose_file = scene_path / method_name / f"{cam_name}_opt_poses.txt"
         if not pose_file.exists():
             raise FileNotFoundError(f"Missing {pose_file}")
 
