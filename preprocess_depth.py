@@ -128,6 +128,9 @@ def main():
                 out = path / f"{cam.name}_uni_depth"
                 print(f"\n{cam.name} -> {out.name}")
                 process_images(str(cam), str(out), model, args.stride, args.scale, not args.no_vis)
+            # Cleanup
+            del model
+            torch.cuda.empty_cache()
             return
 
     # Manual mode
@@ -139,6 +142,10 @@ def main():
         process_video(str(path), args.output, model, args.stride, args.scale, not args.no_vis)
     else:
         process_images(str(path), args.output, model, args.stride, args.scale, not args.no_vis)
+
+    # Cleanup
+    del model
+    torch.cuda.empty_cache()
 
 
 if __name__ == '__main__':

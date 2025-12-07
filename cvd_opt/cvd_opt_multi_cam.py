@@ -332,11 +332,13 @@ if __name__ == "__main__":
 
     # Input paths
     parser.add_argument("--scene_dir", type=str, required=True,
-                        help="Scene directory containing cam01, cam02, etc. subdirectories")
-    parser.add_argument("--flow_dir", type=str, required=True,
-                        help="Directory containing multi-camera optical flow")
-    parser.add_argument("--output_dir", type=str, required=True,
-                        help="Output directory for optimized depth maps")
+                        help="Scene directory containing cam01, cam02, etc. subdirectories and flow files")
+    parser.add_argument("--flow_dir", type=str, required=False, default=None,
+                        help="Directory containing multi-camera optical flow (default: same as scene_dir)")
+    parser.add_argument("--pose_method", type=str, required=True,
+                        help="Pose method name (e.g., 'megasam_poses', 'droid_poses') - used for input and output paths")
+    parser.add_argument("--output_suffix", type=str, default="ufm_opt",
+                        help="Output suffix for optimized results (default: ufm_opt)")
 
     # Camera setup
     parser.add_argument("--num_cams", type=int, required=True,
@@ -358,12 +360,24 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
+    # Default flow_dir to scene_dir if not specified
+    if args.flow_dir is None:
+        args.flow_dir = args.scene_dir
+        print(f"Flow directory not specified, using scene directory: {args.flow_dir}")
+
+    # Construct output directory name from pose_method and output_suffix
+    # e.g., "megasam_poses" + "ufm_opt" -> "megasam_ufm_opt"
+    method_base = args.pose_method.replace('_poses', '')  # Remove '_poses' suffix if present
+    output_dir_name = f"{method_base}_{args.output_suffix}"
+    output_dir = os.path.join(args.scene_dir, output_dir_name)
+
     print("=" * 80)
     print("CVD Multi-Camera Optimization")
     print("=" * 80)
     print(f"  Scene dir:   {args.scene_dir}")
     print(f"  Flow dir:    {args.flow_dir}")
-    print(f"  Output dir:  {args.output_dir}")
+    print(f"  Pose method: {args.pose_method}")
+    print(f"  Output dir:  {output_dir}")
     print(f"  Num cameras: {args.num_cams}")
     print(f"  Loss weights: ratio={args.w_ratio}, flow={args.w_flow}, si={args.w_si}, "
           f"grad={args.w_grad}, normal={args.w_normal}")
@@ -383,8 +397,8 @@ if __name__ == "__main__":
 
         # Paths
         img_dir = os.path.join(args.scene_dir, cam_name)
-        depth_dir = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_mono_depth")
-        pose_file = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_poses.txt")
+        depth_dir = os.path.join(args.scene_dir, args.pose_method, f"{cam_name}_mono_depth")
+        pose_file = os.path.join(args.scene_dir, args.pose_method, f"{cam_name}_poses.txt")
         intrinsics_file = os.path.join(args.scene_dir, "intrinsics", f"{cam_name}_intrinsics.txt")
 
         # Load
@@ -525,7 +539,7 @@ if __name__ == "__main__":
 
     # Save Phase 1 results
     print("\n  Saving Phase 1 results...")
-    phase1_dir = os.path.join(args.output_dir)
+    phase1_dir = output_dir
     Path(phase1_dir).mkdir(parents=True, exist_ok=True)
 
     disp_phase1_upsampled = torch.nn.functional.interpolate(
@@ -587,7 +601,7 @@ if __name__ == "__main__":
 
     # Save Phase 2 results
     print("\n  Saving Phase 2 results...")
-    phase2_dir = os.path.join(args.output_dir)
+    phase2_dir = output_dir
     Path(phase2_dir).mkdir(parents=True, exist_ok=True)
 
     disp_phase2_upsampled = torch.nn.functional.interpolate(
@@ -692,7 +706,7 @@ if __name__ == "__main__":
 
             # Save Phase 2.5 results
             print("\n  Saving Phase 2.5 results...")
-            phase25_dir = os.path.join(args.output_dir)
+            phase25_dir = output_dir
 
             disp_phase25_upsampled = torch.nn.functional.interpolate(
                 disp_opt.unsqueeze(1), scale_factor=2.0, mode="bilinear"
@@ -872,7 +886,7 @@ if __name__ == "__main__":
 
     # Save Phase 3 results
     print("\n  Saving Phase 3 results...")
-    phase3_dir = os.path.join(args.output_dir)
+    phase3_dir = output_dir
     Path(phase3_dir).mkdir(parents=True, exist_ok=True)
 
     disp_phase3_upsampled = torch.nn.functional.interpolate(
@@ -932,10 +946,10 @@ if __name__ == "__main__":
         cam_name = f"cam{cam_idx+1:02d}"
         num_frames = frames_per_cam[cam_idx]
 
-        cam_output_dir = os.path.join(args.output_dir, f"{cam_name}_depth_ufm")
+        cam_output_dir = os.path.join(output_dir, f"{cam_name}_depth")
         Path(cam_output_dir).mkdir(parents=True, exist_ok=True)
 
-        depth_input_dir = os.path.join(args.scene_dir, "megasam_poses", f"{cam_name}_mono_depth")
+        depth_input_dir = os.path.join(args.scene_dir, args.pose_method, f"{cam_name}_mono_depth")
         depth_input_files = sorted(glob(os.path.join(depth_input_dir, "*_depth.npy")))
 
         for local_idx, depth_file in enumerate(depth_input_files):
@@ -963,8 +977,8 @@ if __name__ == "__main__":
         cam_name = f"cam{cam_idx+1:02d}"
         num_frames = frames_per_cam[cam_idx]
 
-        # Create output directory for this camera
-        poses_output_file = os.path.join(args.output_dir, f"{cam_name}_opt_poses.txt")
+        # Create output file path for this camera's poses
+        poses_output_file = os.path.join(output_dir, f"{cam_name}_poses.txt")
 
         # Extract poses for this camera
         cam_start = frame_offset

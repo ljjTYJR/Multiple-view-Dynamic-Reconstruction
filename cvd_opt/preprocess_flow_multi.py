@@ -202,9 +202,10 @@ if __name__ == '__main__':
     parser.add_argument('--model_type', default='raft', choices=['raft', 'ufm'],
                         help='Type of optical flow model to use')
     parser.add_argument('--small', action='store_true', help='use small RAFT model')
-    parser.add_argument('--scene_name', type=str, required=True, help='scene name for output')
-    parser.add_argument('--datapath', required=True, nargs='+',
-                        help='path(s) to input image directories (space-separated for multiple cameras)')
+    parser.add_argument('--scene_name', type=str, required=True,
+                        help='scene directory path (will auto-discover cam* subdirectories)')
+    parser.add_argument('--datapath', required=False, nargs='+', default=None,
+                        help='(Optional) path(s) to input image directories. If not provided, will auto-discover cam* dirs in scene_name')
     parser.add_argument('--num_heads', default=1, type=int, help='number of attention heads')
     parser.add_argument('--position_only', default=False, action='store_true',
                         help='only use position-wise attention')
@@ -213,8 +214,28 @@ if __name__ == '__main__':
     parser.add_argument('--mixed_precision', action='store_true', help='use mixed precision')
     args = parser.parse_args()
 
-    if isinstance(args.datapath, str):
-        args.datapath = [args.datapath]
+    # Auto-discover camera directories if datapath not provided
+    if args.datapath is None:
+        scene_dir = Path(args.scene_name)
+        if not scene_dir.exists():
+            raise ValueError(f"Scene directory does not exist: {args.scene_name}")
+
+        # Find all cam* directories that don't end with _depth
+        cam_dirs = sorted([
+            str(d) for d in scene_dir.iterdir()
+            if d.is_dir() and d.name.startswith('cam') and not d.name.endswith('_depth')
+        ])
+
+        if len(cam_dirs) == 0:
+            raise ValueError(f"No cam* directories found in {args.scene_name}")
+
+        args.datapath = cam_dirs
+        print(f"Auto-discovered {len(cam_dirs)} camera directories:")
+        for i, cam_dir in enumerate(cam_dirs):
+            print(f"  Camera {i}: {cam_dir}")
+    else:
+        if isinstance(args.datapath, str):
+            args.datapath = [args.datapath]
 
     # Load model
     if args.model_type == 'ufm':
@@ -319,8 +340,8 @@ if __name__ == '__main__':
                         flows_arr_up.append(flow_up_fwd)
                         masks_arr_up.append(mask)
 
-    # Save results
-    output_dir = Path(f'./cache_flow/{args.scene_name}')
+    # Save results directly in the scene directory
+    output_dir = Path(args.scene_name)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     flows = np.array(flows_arr_up).transpose(0, 3, 1, 2)
