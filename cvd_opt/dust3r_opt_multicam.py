@@ -268,7 +268,9 @@ def export_scene(prefix, silent, scene, min_conf_thr=3, mask_sky=False, clean_de
         rr.set_time_seconds("frame", frame_index / 30)
         for v in range(len(scene.imgs)):
             h, w = scene.imshape
-            fx, fy = scene.get_focals().cpu().numpy()[v]
+            fx, fy = scene.get_focals().cpu().numpy()
+            fx = fx.item()
+            fy = fy.item()
             cx, cy = scene.get_principal_points().detach().cpu().numpy()[v]
             K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]])
             c2w = scene.get_im_poses().cpu().numpy()[v]
