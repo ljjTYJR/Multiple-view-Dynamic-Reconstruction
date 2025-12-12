@@ -40,6 +40,7 @@ def main():
     # Depth
     p.add_argument('--depth_model_size', default='l', choices=['s', 'l'])
     p.add_argument('--depth_scale', type=float, default=1.0)
+    p.add_argument('--depth_process_mode', type=str, default='depth', choices=['both', 'depth', 'preprocess'])
 
     # Flow
     p.add_argument('--flow_model', default='infinity1096/UFM-Base')
@@ -88,7 +89,8 @@ def main():
                '--input', args.scene_dir,
                '--stride', str(args.stride),
                '--model-size', args.depth_model_size,
-               '--scale', str(args.depth_scale)]
+               '--scale', str(args.depth_scale),
+               '--mode', args.depth_process_mode]
         run_cmd(cmd, "Monocular depth")
 
     # Step 2: SLAM
