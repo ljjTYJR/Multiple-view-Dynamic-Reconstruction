@@ -1,3 +1,12 @@
+
+|               Meeting Scene               |                RoboArm Scene                |
+| :---------------------------------------: | :-----------------------------------------: |
+| <img src="gifs/defense.gif" width="400"/> | <img src="gifs/roboarm01.gif" width="400"/> |
+
+|                RoboDog Scene                | Multiple Tracking (with [mvtracker](https://github.com/ethz-vlg/mvtracker)) |
+| :-----------------------------------------: | :-------------------------------------------------------------------------: |
+| <img src="gifs/robodog01.gif" width="400"/> |             <img src="gifs/multiple_tracking.gif" width="400"/>             |
+
 ## Table of Contents
 
 - [Overview](#overview)
@@ -25,7 +34,6 @@ uv pip install --no-build-isolation .
 uv pip install --no-build-isolation -e submodules/ufm/UniCeption/
 uv pip install --no-build-isolation -e submodules/ufm/
 ```
-
 
 # Usage
 
