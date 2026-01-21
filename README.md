@@ -5,7 +5,9 @@
 - [Usage](#usage)
   - [Demo data preparation](#demo-data-preparation)
     - [MultiCamVideo-Dataset](#multicamvideo-dataset)
+    - [MultiCamRobolab](#multicamrobolab)
 - [Running](#running)
+  - [Basic Usage](#basic-usage)
 
 # Overview
 
@@ -30,23 +32,25 @@ uv pip install --no-build-isolation -e submodules/ufm/
 ## Demo data preparation
 ### MultiCamVideo-Dataset
 We extract some demo videos from the dataset [MultiCamVideo-Dataset](https://huggingface.co/datasets/KlingTeam/MultiCamVideo-Dataset)
-You can download some demo videos via:
+
+### MultiCamRobolab
+You can get a demo camera image directory via: https://huggingface.co/datasets/shuooru/MultiCamRobolab
+
 
 
 # Running
-1. Extract the prior depth:
+
+## Basic Usage
 ```bash
-python preprocess_depth.py --input $SCENE_DIR
-```
-2. Run the multiple camera SLAM
-```bash
-```
-3. Run the dense (wide-baseline) optical flow estimation
-```bash
-python cvd_opt/preprocess_flow_multi.py --model_type ufm --model infinity1096/UFM-Base --scene_name multi_cam \
---datapath /media/shuo/T7/robolab/scripts/processed_clips/11_08/robodog_04/cam01 /media/shuo/T7/robolab/scripts/processed_clips/11_08/robodog_04/cam02
-```
-4. Run the post-processing optimization based on the coarse poses and optical flow
-```bash
-python cvd_opt/cvd_opt_multi_cam.py --scene_dir /media/shuo/T7/robolab/scripts/processed_clips/11_08/robodog_04 --flow_dir cache_flow/multi_cam --output_dir outputs_cvd/multi_cam --num_cams 2
+python demo_all.py \
+  --scene_dir /path/to/your/scene \
+  --calib calib/kinect_crop.txt \
+  --stride 1 \
+  --model_type megasam \
+  --filter_thresh 0.0 \
+  --keyframe_thresh 0.0 \
+  --prior_depth \
+  --depth_model_size l \
+  --flow_model_type ufm \
+  --flow_model infinity1096/UFM-Base
 ```
