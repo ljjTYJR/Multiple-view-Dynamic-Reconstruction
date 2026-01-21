@@ -165,3 +165,5 @@ reconstructions/
 test/
 outputs_cvd/
 cache_flow/
+paper/
+CLAUDE.md

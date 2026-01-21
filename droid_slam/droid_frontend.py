@@ -306,7 +306,7 @@ class MultiCameraFrontend:
                     # use the predicted depth as the initialization! compared with the mono depth prior
                     self.video.disps[off_set : off_set + self.t1] = 1.0 / depth8x
                     self.video.disps_sens[off_set : off_set + self.t1] = 1.0 / depth8x
-                    self.video.depths_mono_full[off_set : off_set + self.t1] = scaled_depths[cam_idx]
+                    self.video.depths_mono_full[off_set : off_set + self.t1] = scaled_depths
 
             # run structure-only BA to refine depths
             for itr in range(8):
