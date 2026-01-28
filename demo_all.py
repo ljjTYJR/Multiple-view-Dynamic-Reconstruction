@@ -47,7 +47,7 @@ def main():
     p.add_argument('--flow_model_type', default='ufm', choices=['raft', 'ufm'])
 
     # Optimization
-    p.add_argument('--output_suffix', default='ufm_opt', help='Output suffix for optimization results')
+    p.add_argument('--output_suffix', default='ufm_opt_poses', help='Output suffix for optimization results')
     p.add_argument('--w_ratio', type=float, default=1.0)
     p.add_argument('--w_flow', type=float, default=0.2)
     p.add_argument('--w_si', type=float, default=0.1)

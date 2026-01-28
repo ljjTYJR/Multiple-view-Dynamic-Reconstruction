@@ -263,13 +263,22 @@ class MultiCameraFrontend:
         self.pi = PiModel(None, device='cuda')
         self.prior_depth = getattr(args, 'prior_depth', False)
 
+        # Setup output path for edge counts
+        if hasattr(args, 'scene_dir') and hasattr(args, 'save_type'):
+            import os
+            output_dir = os.path.join(args.scene_dir, f"{args.save_type}_poses")
+            os.makedirs(output_dir, exist_ok=True)
+            self.edge_counts_path = os.path.join(output_dir, "edge_counts.txt")
+        else:
+            self.edge_counts_path = "edge_counts.txt"
+
     def _initialize_multi(self, feedforward_init=False):
         """initialize the multi camera SLAM system"""
         self.t0 = 0
         self.t1 = self.video.counter.value
         self.graph.add_intra_camera_factors(self.t0, self.t1, r=3)
         # ii, jj, target, conf = self.graph.add_synchronized_inter_camera_factors(self.t0, self.t1)
-        self.graph.print_edges()
+        self.graph.print_edges(save_path=self.edge_counts_path)
         if feedforward_init:
             # Collect images from all cameras: [cam0_images, cam1_images, ..., camN_images]
             images_list = [
@@ -316,7 +325,7 @@ class MultiCameraFrontend:
             self.graph.add_proximity_factors(
                 0, 0, rad=2, nms=2, thresh=self.frontend_thresh, remove=True
             )
-            self.graph.print_edges()
+            self.graph.print_edges(save_path=self.edge_counts_path)
             for itr in range(8):
                 # self.graph.update(model_type=self.model_type)
                 self.graph.update_structure_only(model_type=self.model_type, prior_depth=self.prior_depth)
@@ -401,7 +410,7 @@ class MultiCameraFrontend:
             beta=self.beta,
             remove=True,
         )
-        self.graph.print_edges()
+        self.graph.print_edges(save_path=self.edge_counts_path)
 
         self._reinitialize_depth_with_sensor_multi(self.t1 - 1)
 

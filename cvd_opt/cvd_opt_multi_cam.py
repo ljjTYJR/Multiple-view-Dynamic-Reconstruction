@@ -572,7 +572,9 @@ if __name__ == "__main__":
     uncertainty.requires_grad = True
 
     optimizer = torch.optim.Adam([
-        {"params": disp_opt, "lr": 5e-3},
+        # {"params": disp_opt, "lr": 5e-3},
+        # {"params": uncertainty, "lr": 5e-3},
+        {"params": disp_opt, "lr": 1e-2},
         {"params": uncertainty, "lr": 5e-3},
     ])
 

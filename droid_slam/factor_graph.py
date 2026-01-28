@@ -1226,11 +1226,12 @@ class MultiCameraFactorGraph:
                     offset = cam_idx * self.video.buffer_size
                     self.video.dirty[offset:offset+t] = True
 
-    def print_edges(self, cross_camera=False):
-        """ Print out all edges in the factor graph """
+    def print_edges(self, cross_camera=False, save_path=None):
+        """ Print out all edges in the factor graph and optionally save counts to file """
         # Count intra-camera and inter-camera edges
         intra_count = 0
         inter_count = 0
+
         for e in zip(self.ii.cpu().numpy(), self.jj.cpu().numpy()):
             if abs((e[0] // self.video.buffer_size) - (e[1] // self.video.buffer_size)) >= 1:
                 inter_count += 1
@@ -1244,6 +1245,12 @@ class MultiCameraFactorGraph:
         if not cross_camera:
             print("Intra-camera edges: {}, Inter-camera edges: {}, Total edges: {}".format(
                 intra_count, inter_count, len(self.ii)))
+
+        # Save edge counts to file if save_path is provided
+        if save_path is not None:
+            with open(save_path, 'a') as f:
+                f.write(f"{intra_count} {inter_count} {len(self.ii)}\n")
+            print(f"Edge counts saved to: {save_path}")
 
     def get_edges(self):
         es_intra = []
