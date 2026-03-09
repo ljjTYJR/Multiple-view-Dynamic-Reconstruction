@@ -174,10 +174,11 @@ class MultiCameraMotionFilter:
             # Append data for all cameras
             poses = [Id] * num_cameras
 
-            if depths is not None:
-                depths = [d + 1e-8 for d in depths]
+            if depths is not None and any(d is not None for d in depths):
+                depths = [d + 1e-8 if d is not None else None for d in depths]
                 disps = [1.0] * num_cameras
             else:
+                depths = None
                 disps = [1.0] * num_cameras
 
             scaled_intrinsics = [intr / 8.0 for intr in intrinsics]
