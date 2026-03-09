@@ -341,8 +341,10 @@ if __name__ == "__main__":
                         help="Output suffix for optimized results (default: ufm_opt)")
 
     # Camera setup
-    parser.add_argument("--num_cams", type=int, required=True,
-                        help="Number of cameras")
+    parser.add_argument("--num_cams", type=int, default=None,
+                        help="Number of cameras (auto-detected from scene_dir if not set)")
+    parser.add_argument("--cam_names", type=str, nargs="+", default=None,
+                        help="Explicit camera names, e.g. --cam_names cam03 cam05 cam07")
     parser.add_argument("--image_ext", type=str, default="png", choices=["png", "jpg"],
                         help="Image file extension (default: png)")
 
@@ -378,7 +380,20 @@ if __name__ == "__main__":
     print(f"  Flow dir:    {args.flow_dir}")
     print(f"  Pose method: {args.pose_method}")
     print(f"  Output dir:  {output_dir}")
-    print(f"  Num cameras: {args.num_cams}")
+    # Resolve camera names
+    if args.cam_names:
+        cam_names = args.cam_names
+    else:
+        cam_names = sorted(
+            d for d in os.listdir(args.scene_dir)
+            if os.path.isdir(os.path.join(args.scene_dir, d)) and d.startswith("cam")
+            and not any(d.endswith(s) for s in ["_mono_depth", "_uni_depth", "_depth"])
+        )
+        if not cam_names:
+            raise ValueError(f"No cam* directories found in {args.scene_dir}")
+    if args.num_cams is not None:
+        cam_names = cam_names[:args.num_cams]
+    print(f"  Cameras:     {cam_names}")
     print(f"  Loss weights: ratio={args.w_ratio}, flow={args.w_flow}, si={args.w_si}, "
           f"grad={args.w_grad}, normal={args.w_normal}")
     print("=" * 80)
@@ -391,10 +406,8 @@ if __name__ == "__main__":
     all_intrinsics = []
     frames_per_cam = []
 
-    for cam_idx in range(args.num_cams):
-        cam_name = f"cam{cam_idx+1:02d}"
+    for cam_idx, cam_name in enumerate(cam_names):
         print(f"\n  Camera {cam_idx} ({cam_name}):")
-
         # Paths
         img_dir = os.path.join(args.scene_dir, cam_name)
         depth_dir = os.path.join(args.scene_dir, args.pose_method, f"{cam_name}_mono_depth")
@@ -515,7 +528,7 @@ if __name__ == "__main__":
             poses_t, K_list, K_inv_list, disp_scaled, init_disp,
             torch.clamp(uncertainty, 1e-4, DEPTH_MAX),
             flows_t, flow_masks_t, ii, jj, cam_ii, cam_jj,
-            compute_normals, fg_alpha, args.num_cams, frames_per_cam,
+            compute_normals, fg_alpha, len(cam_names), frames_per_cam,
             w_ratio=args.w_ratio, w_flow=args.w_flow, w_si=args.w_si,
             w_grad=args.w_grad, w_normal=args.w_normal,
         )
@@ -549,8 +562,7 @@ if __name__ == "__main__":
     depth_phase1_np = depth_phase1.detach().cpu().numpy()
 
     frame_offset = 0
-    for cam_idx in range(args.num_cams):
-        cam_name = f"cam{cam_idx+1:02d}"
+    for cam_idx, cam_name in enumerate(cam_names):
         num_frames = frames_per_cam[cam_idx]
         cam_phase1_dir = os.path.join(phase1_dir, f"{cam_name}_phase1_depth")
         Path(cam_phase1_dir).mkdir(parents=True, exist_ok=True)
@@ -587,7 +599,7 @@ if __name__ == "__main__":
             init_disp,
             torch.clamp(uncertainty, 1e-4, DEPTH_MAX),
             flows_t, flow_masks_t, ii, jj, cam_ii, cam_jj,
-            compute_normals, fg_alpha, args.num_cams, frames_per_cam,
+            compute_normals, fg_alpha, len(cam_names), frames_per_cam,
             w_ratio=args.w_ratio, w_flow=args.w_flow, w_si=args.w_si,
             w_grad=args.w_grad, w_normal=args.w_normal,
         )
@@ -613,8 +625,7 @@ if __name__ == "__main__":
     depth_phase2_np = depth_phase2.cpu().numpy()
 
     frame_offset = 0
-    for cam_idx in range(args.num_cams):
-        cam_name = f"cam{cam_idx+1:02d}"
+    for cam_idx, cam_name in enumerate(cam_names):
         num_frames = frames_per_cam[cam_idx]
         cam_phase2_dir = os.path.join(phase2_dir, f"{cam_name}_phase2_depth")
         Path(cam_phase2_dir).mkdir(parents=True, exist_ok=True)
@@ -687,7 +698,7 @@ if __name__ == "__main__":
                 init_disp,
                 torch.clamp(uncertainty, 1e-4, DEPTH_MAX),
                 flows_t, flow_masks_t, ii, jj, cam_ii, cam_jj,
-                compute_normals, fg_alpha, args.num_cams, frames_per_cam,
+                compute_normals, fg_alpha, len(cam_names), frames_per_cam,
                 w_ratio=args.w_ratio, w_flow=args.w_flow, w_si=args.w_si,
                 w_grad=args.w_grad, w_normal=args.w_normal,
             )
@@ -715,7 +726,7 @@ if __name__ == "__main__":
                 init_disp,
                 torch.clamp(uncertainty.detach(), 1e-4, DEPTH_MAX),
                 flows_t, flow_masks_t, ii, jj, cam_ii, cam_jj,
-                compute_normals, fg_alpha, args.num_cams, frames_per_cam,
+                compute_normals, fg_alpha, len(cam_names), frames_per_cam,
                 w_ratio=args.w_ratio, w_flow=args.w_flow, w_si=args.w_si,
                 w_grad=args.w_grad, w_normal=args.w_normal,
             )
@@ -726,7 +737,7 @@ if __name__ == "__main__":
             # Add per-camera temporal smoothness for trajectories
             pose_smooth_loss = 0.0
             frame_offset = 0
-            for cam_idx in range(args.num_cams):
+            for cam_idx, _ in enumerate(cam_names):
                 num_frames = frames_per_cam[cam_idx]
                 if num_frames > 1:
                     # Get camera translations and rotations for this camera
@@ -783,8 +794,7 @@ if __name__ == "__main__":
     depth_phase3_np = depth_phase3.cpu().numpy()
 
     frame_offset_save = 0
-    for cam_idx in range(args.num_cams):
-        cam_name = f"cam{cam_idx+1:02d}"
+    for cam_idx, cam_name in enumerate(cam_names):
         num_frames = frames_per_cam[cam_idx]
         cam_phase3_dir = os.path.join(phase3_dir, f"{cam_name}_phase3_depth")
         Path(cam_phase3_dir).mkdir(parents=True, exist_ok=True)
@@ -800,8 +810,7 @@ if __name__ == "__main__":
     # Report pose changes per camera
     print(f"\n  Pose refinement summary:")
     frame_offset = 0
-    for cam_idx in range(args.num_cams):
-        cam_name = f"cam{cam_idx+1:02d}"
+    for cam_idx, cam_name in enumerate(cam_names):
         num_frames = frames_per_cam[cam_idx]
         cam_start = frame_offset
         cam_end = frame_offset + num_frames
@@ -829,8 +838,7 @@ if __name__ == "__main__":
 
     # Save per camera
     frame_offset = 0
-    for cam_idx in range(args.num_cams):
-        cam_name = f"cam{cam_idx+1:02d}"
+    for cam_idx, cam_name in enumerate(cam_names):
         num_frames = frames_per_cam[cam_idx]
 
         cam_output_dir = os.path.join(output_dir, f"{cam_name}_depth")
@@ -860,8 +868,7 @@ if __name__ == "__main__":
     poses_np = poses_t.detach().cpu().numpy()
     frame_offset = 0
 
-    for cam_idx in range(args.num_cams):
-        cam_name = f"cam{cam_idx+1:02d}"
+    for cam_idx, cam_name in enumerate(cam_names):
         num_frames = frames_per_cam[cam_idx]
 
         # Create output file path for this camera's poses
