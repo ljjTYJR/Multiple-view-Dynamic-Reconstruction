@@ -415,7 +415,7 @@ class MultiCameraFrontend:
         self._reinitialize_depth_with_sensor_multi(self.t1 - 1)
 
         for itr in range(self.iters1):
-            self.graph.update(t0=7, t1=None, use_inactive=True, model_type=self.model_type, prior_depth=self.prior_depth)
+            self.graph.update(t0=self.warmup, t1=None, use_inactive=True, model_type=self.model_type, prior_depth=self.prior_depth)
 
         rm_keyframe = True
         for cam_idx in range(self.video.camera_num):
@@ -438,7 +438,7 @@ class MultiCameraFrontend:
                 self.t1 -= 1
         else:
             for itr in range(self.iters2):
-                self.graph.update(t0=7, t1=None, use_inactive=True, model_type=self.model_type)
+                self.graph.update(t0=self.warmup, t1=None, use_inactive=True, model_type=self.model_type)
 
         # update visualization
         self.video.dirty[(self.graph.ii.min() % self.video.buffer_size) : self.t1] = True
