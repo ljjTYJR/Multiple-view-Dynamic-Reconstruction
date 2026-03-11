@@ -271,6 +271,8 @@ class MultiCameraFrontend:
             self.edge_counts_path = os.path.join(output_dir, "edge_counts.txt")
         else:
             self.edge_counts_path = "edge_counts.txt"
+        if os.path.exists(self.edge_counts_path):
+            os.remove(self.edge_counts_path)
 
     def _initialize_multi(self, feedforward_init=False):
         """initialize the multi camera SLAM system"""
