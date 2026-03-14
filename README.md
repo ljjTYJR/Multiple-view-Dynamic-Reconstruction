@@ -11,6 +11,10 @@
 | :-----------------------------------------: | :-------------------------------------------------------------------------: |
 | <img src="gifs/robodog01.gif" width="400"/> |             <img src="gifs/multiple_tracking.gif" width="400"/>             |
 
+|             Multi-Camera Scene              |                  Human Scene                  |
+| :-----------------------------------------: | :-------------------------------------------: |
+| <img src="gifs/multi_cam.gif" width="400"/> | <img src="gifs/human_clean.gif" width="400"/> |
+
 ## Table of Contents
 
 - [Dense Dynamic Scene Reconstruction and Camera Pose Estimation from Multi-View Videos](#dense-dynamic-scene-reconstruction-and-camera-pose-estimation-from-multi-view-videos)
@@ -81,6 +85,7 @@ python demo_all.py \
 ```
 
 ## Visualization
+
 **viser**
 ```python
 python viser_est.py \
