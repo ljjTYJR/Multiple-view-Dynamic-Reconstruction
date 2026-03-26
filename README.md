@@ -32,9 +32,9 @@
 | :-----------------------------------------: | :-------------------------------------------------------------------------: |
 | <img src="gifs/robodog01.gif" width="400"/> |             <img src="gifs/multiple_tracking.gif" width="400"/>             |
 
-|             Multi-Camera Scene              |                  Human Scene                  |
-| :-----------------------------------------: | :-------------------------------------------: |
-| <img src="gifs/multi_cam.gif" width="400"/> | <img src="gifs/human_clean.gif" width="400"/> |
+|             Multi-Camera Scene              |              Human Scene 2               |
+| :-----------------------------------------: | :--------------------------------------: |
+| <img src="gifs/multi_cam.gif" width="400"/> | <img src="gifs/human2.gif" width="400"/> |
 
 ---
 
@@ -54,7 +54,7 @@
 ## Overview
 
 <p align="center">
-  <img src="gifs/overview_v2-1.png" width="800"/>
+  <img src="gifs/overview_v2.png" width="800"/>
 </p>
 
 This repository implements a multi-stage pipeline for **dense dynamic scene reconstruction** and **camera pose estimation**
