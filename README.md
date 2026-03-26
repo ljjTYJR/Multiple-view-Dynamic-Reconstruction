@@ -22,6 +22,17 @@
 
 ---
 
+## Overview
+
+<p align="center">
+  <img src="gifs/overview_v2.png" width="800"/>
+</p>
+
+This repository implements a multi-stage pipeline for **dense dynamic scene reconstruction** and **camera pose estimation**
+from synchronized multi-view videos:
+
+---
+
 ## Reconstruction Examples
 
 |               Meeting Scene               |                RoboArm Scene                |
@@ -48,17 +59,6 @@
 - [Visualization](#visualization)
 - [Citation](#citation)
 - [Acknowledgements](#acknowledgements)
-
----
-
-## Overview
-
-<p align="center">
-  <img src="gifs/overview_v2.png" width="800"/>
-</p>
-
-This repository implements a multi-stage pipeline for **dense dynamic scene reconstruction** and **camera pose estimation**
-from synchronized multi-view videos:
 
 ---
 
