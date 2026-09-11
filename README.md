@@ -149,7 +149,7 @@ We provide demo datasets on HuggingFace:
 | Dataset                                                                                | Description                                        | Size   |
 | -------------------------------------------------------------------------------------- | -------------------------------------------------- | ------ |
 | [MultiCamRobolab](https://huggingface.co/datasets/shuooru/MultiCamRobolab)             | Multi-camera robotic lab scenes (RoboDog, RoboArm) | ~68 MB |
-| [MultiCamVideo-Dataset](https://huggingface.co/datasets/shuooru/MultiCamVideo-Dataset) | Multi-camera video sequences                       | —      |
+| [MultiCamVideo-Dataset](https://huggingface.co/datasets/KlingTeam/MultiCamVideo-Dataset) | Multi-camera video sequences                       | —      |
 
 ### Download
 
